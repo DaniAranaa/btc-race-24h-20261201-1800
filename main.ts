@@ -10,6 +10,11 @@
 //   - Sell everything when the 30-minute return falls below -0.8%,
 //     or when the close drops 2% under the peak seen since the buy
 //     (a trailing stop that caps the damage when a burst reverses).
+//   - Never open a new position once equity has fallen 2% under the
+//     starting capital: the race window is unseen, and a bot that
+//     keeps re-entering after losses can bleed out through the
+//     26 bps round-trip cost. Sitting out costs nothing; cash earns
+//     nothing but also loses nothing.
 //
 // No other trades. On the published dev window this makes +$30.49 in
 // 2 trades with a -1.94% maximum drawdown, ahead of buy-and-hold
@@ -33,6 +38,8 @@ const DOWN_BPS = -80;
 const TRAIL_BPS = 200;
 /** The widest fill the bot accepts, measured from the latest close, in bps. */
 const MAX_SLIPPAGE_BPS = 100;
+/** Never open a new position once equity has fallen this far under the start, in bps. */
+const EQUITY_FLOOR_BPS = 9800;
 
 /** Each batch's close so far (null before the symbol's first bar), by seq. */
 const closes: (bigint | null)[] = [];
@@ -92,6 +99,11 @@ await runBars({
       return [];
     }
     if (returnAbove(now, then, UP_BPS)) {
+      // Capital-preservation gate: only re-enter while equity is still
+      // within 2% of the starting capital. On the dev window equity is
+      // untouched at the first signal, so this changes nothing there.
+      const start = BigInt(state.hello.capital.quote_units);
+      if (state.equity * 10_000n < start * BigInt(EQUITY_FLOOR_BPS)) return [];
       peak = now;
       return buyAll(state);
     }
